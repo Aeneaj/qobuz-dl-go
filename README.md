@@ -16,6 +16,9 @@ browse and search, but Qobuz will not let them download tracks.
 
 ### 1. Install it
 
+There are two ways: download the ready-made program, or
+[build it yourself from the source code](#or-build-it-from-source).
+
 The easiest way is to download the ready-made program: no Go, no compiling.
 Open the [latest release](https://github.com/Aeneaj/qobuz-dl-go/releases/latest)
 and download the file for your system:
@@ -76,12 +79,12 @@ chmod +x qobuz-dl
 ./qobuz-dl --version
 ```
 
-<details>
-<summary>Or build it from source</summary>
+#### Or build it from source
 
-You need [Go 1.26+](https://go.dev/dl/). Get the code with `git clone` as
-below, or without Git: **Code → Download ZIP** on the GitHub page, then unzip
-it (the folder is called `qobuz-dl-go-main`) and open a terminal inside it.
+If you'd rather compile it yourself, you need [Go 1.26+](https://go.dev/dl/).
+Get the code with `git clone` as below, or without Git: **Code → Download ZIP**
+on the GitHub page, then unzip it (the folder is called `qobuz-dl-go-main`) and
+open a terminal inside it.
 
 Linux and macOS:
 
@@ -103,8 +106,6 @@ go build -o qobuz-dl.exe ./cmd/qobuz-dl/
 This adds one new file, `qobuz-dl` (`qobuz-dl.exe` on Windows), next to the
 source code. The source files stay where they are; the program doesn't need
 them, so you can move that one file wherever you like.
-
-</details>
 
 ### 2. Log in
 
