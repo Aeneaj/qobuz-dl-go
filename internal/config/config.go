@@ -135,10 +135,15 @@ func Load() (*Config, error) {
 		}
 	}
 
+	downloadDir := get("download_dir", "")
+	if downloadDir == "" {
+		downloadDir = get("default_folder", "")
+	}
+
 	return &Config{
 		UserID:         get("user_id", ""),
 		UserAuthToken:  get("user_auth_token", ""),
-		DownloadDir:    get("download_dir", ""),
+		DownloadDir:    downloadDir,
 		Lang:           get("lang", ""),
 		DefaultQuality: getInt("default_quality", 6),
 		NoM3U:          getBool("no_m3u"),

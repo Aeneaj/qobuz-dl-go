@@ -264,3 +264,51 @@ func TestResolveDir_CreateFlag(t *testing.T) {
 		t.Error("ResolveDir(file, false) = nil error, want 'is not a directory'")
 	}
 }
+
+func TestLoad_DefaultFolderFallback(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "default_folder used when download_dir absent",
+			content: "[DEFAULT]\ndefault_folder = /music/qobuz\n",
+			want:    "/music/qobuz",
+		},
+		{
+			name:    "download_dir takes precedence over default_folder",
+			content: "[DEFAULT]\ndownload_dir = /primary\ndefault_folder = /fallback\n",
+			want:    "/primary",
+		},
+		{
+			name:    "default_folder used when download_dir is blank",
+			content: "[DEFAULT]\ndownload_dir = \ndefault_folder = /fallback\n",
+			want:    "/fallback",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("HOME", dir)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
+
+			cfgDir := filepath.Join(dir, ".config", "qobuz-dl")
+			if err := os.MkdirAll(cfgDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(cfgDir, "config.ini"), []byte(tc.content), 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.DownloadDir != tc.want {
+				t.Errorf("DownloadDir = %q, want %q", cfg.DownloadDir, tc.want)
+			}
+		})
+	}
+}
