@@ -12,7 +12,14 @@ import (
 
 const lrclibBase = "https://lrclib.net/api/get"
 
-var errRateLimited = errors.New("rate limited (HTTP 429)")
+var (
+	errRateLimited = errors.New("rate limited (HTTP 429)")
+	errUnavailable = errors.New("lrclib unavailable")
+)
+
+// maxUnavailableRetries is how often a request answered 502, 503 or 504 is
+// repeated.
+const maxUnavailableRetries = 3
 
 type lrclibResponse struct {
 	SyncedLyrics string `json:"syncedLyrics"`
@@ -21,19 +28,21 @@ type lrclibResponse struct {
 
 // Client is an HTTP client for the LRCLIB public API.
 type Client struct {
-	http       *http.Client
-	baseURL    string
-	retryDelay time.Duration // backoff after HTTP 429
-	StepDelay  time.Duration // pause between consecutive requests
+	http             *http.Client
+	baseURL          string
+	retryDelay       time.Duration // backoff after HTTP 429
+	unavailableDelay time.Duration // backoff after HTTP 502/503/504, doubled each time
+	StepDelay        time.Duration // pause between consecutive requests
 }
 
 // NewClient returns a ready-to-use LRCLIB client with production defaults.
 func NewClient() *Client {
 	return &Client{
-		http:       &http.Client{Timeout: 15 * time.Second},
-		baseURL:    lrclibBase,
-		retryDelay: 10 * time.Second,
-		StepDelay:  500 * time.Millisecond,
+		http:             &http.Client{Timeout: 15 * time.Second},
+		baseURL:          lrclibBase,
+		retryDelay:       10 * time.Second,
+		unavailableDelay: time.Second,
+		StepDelay:        500 * time.Millisecond,
 	}
 }
 
@@ -72,6 +81,8 @@ func (c *Client) Fetch(ctx context.Context, info AudioInfo) (string, error) {
 		return "", nil
 	case http.StatusTooManyRequests:
 		return "", errRateLimited
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return "", fmt.Errorf("%w (HTTP %d)", errUnavailable, resp.StatusCode)
 	default:
 		return "", fmt.Errorf("lrclib HTTP %d", resp.StatusCode)
 	}
@@ -86,18 +97,31 @@ func (c *Client) Fetch(ctx context.Context, info AudioInfo) (string, error) {
 	return result.PlainLyrics, nil
 }
 
-// FetchWithRetry wraps Fetch with a single retry after retryDelay when
-// LRCLIB returns HTTP 429 (rate limited). The retry wait is also cancellable
-// via ctx, so Ctrl+C aborts immediately instead of sleeping the full backoff.
+// FetchWithRetry wraps Fetch and repeats the requests worth repeating: one
+// answered 429 once, after retryDelay, and one answered 502, 503 or 504 up to
+// maxUnavailableRetries times, from unavailableDelay up. LRCLIB answers 503 in
+// bursts and serves the same request seconds later; those tracks used to fail
+// for good. The waits are cancellable via ctx, so Ctrl+C aborts immediately
+// instead of sleeping the full backoff.
 func (c *Client) FetchWithRetry(ctx context.Context, info AudioInfo) (string, error) {
-	content, err := c.Fetch(ctx, info)
-	if errors.Is(err, errRateLimited) {
+	rateLimited, unavailable := 0, 0
+	for {
+		content, err := c.Fetch(ctx, info)
+		var wait time.Duration
+		switch {
+		case errors.Is(err, errRateLimited) && rateLimited < 1:
+			rateLimited++
+			wait = c.retryDelay
+		case errors.Is(err, errUnavailable) && unavailable < maxUnavailableRetries:
+			wait = c.unavailableDelay << unavailable
+			unavailable++
+		default:
+			return content, err
+		}
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-time.After(c.retryDelay):
+		case <-time.After(wait):
 		}
-		return c.Fetch(ctx, info)
 	}
-	return content, err
 }

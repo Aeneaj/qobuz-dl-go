@@ -292,6 +292,7 @@ credenciales son correctas. La ruta de token propaga el error tal cual, sin cons
 
 - LRCLIB: `GET /api/get?track_name&artist_name&album_name&duration`. Prefiere `syncedLyrics`
   sobre `plainLyrics`; 404 = sin letra (no es un error); 429 = un reintento tras `retryDelay`;
+  502/503/504 = hasta 3 reintentos (1/2/4 s), porque LRCLIB da 503 a rachas;
   `duration` se omite si es 0. 500 ms entre peticiones (`StepDelay`).
 - Duración MP3: `TLEN` → cabecera Xing/Info → estimación CBR.
 - `Run` → `runWithClient(dir, client)`: el cliente se inyecta por parámetro para los tests.

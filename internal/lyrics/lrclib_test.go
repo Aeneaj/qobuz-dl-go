@@ -161,27 +161,70 @@ func TestFetch_OmitsDurationWhenZero(t *testing.T) {
 
 // ---- FetchWithRetry tests -----------------------------------------------
 
-func TestFetchWithRetry_RetriesOn429(t *testing.T) {
-	call := 0
+// LRCLIB answers 503 in bursts: 7 to 9 tracks of an 11-track album failed on
+// one that the same request, seconds later, answered 200. Only 429 was retried.
+func TestFetchWithRetry_Statuses(t *testing.T) {
+	cases := []struct {
+		name      string
+		statuses  []int // answered in order; the last one repeats
+		wantCalls int
+		wantErr   string // "" = lyrics expected
+	}{
+		{"429 once", []int{429, 200}, 2, ""},
+		{"429 is retried only once", []int{429}, 2, "429"},
+		{"502", []int{502, 200}, 2, ""},
+		{"503", []int{503, 200}, 2, ""},
+		{"504", []int{504, 200}, 2, ""},
+		{"503 up to the last retry", []int{503, 503, 503, 200}, 4, ""},
+		{"503 for good", []int{503}, 4, "503"},
+		{"503 then 429", []int{503, 429, 200}, 3, ""},
+		{"500 is not retried", []int{500}, 1, "500"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			call := 0
+			client, close := serveLRCLIB(t, func(w http.ResponseWriter, _ *http.Request) {
+				status := c.statuses[min(call, len(c.statuses)-1)]
+				call++
+				if status != http.StatusOK {
+					w.WriteHeader(status)
+					return
+				}
+				json.NewEncoder(w).Encode(lrclibResponse{SyncedLyrics: "[00:00.00] OK"})
+			})
+			defer close()
+
+			got, err := client.FetchWithRetry(context.Background(), AudioInfo{Title: "T", Artist: "A"})
+			if c.wantErr == "" && (err != nil || !strings.Contains(got, "[00:00.00]")) {
+				t.Errorf("got %q, %v; want the synced lyrics", got, err)
+			}
+			if c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)) {
+				t.Errorf("err = %v, want it to name %s", err, c.wantErr)
+			}
+			if call != c.wantCalls {
+				t.Errorf("%d HTTP calls, want %d", call, c.wantCalls)
+			}
+		})
+	}
+}
+
+// Ctrl+C must not wait for the backoff to end.
+func TestFetchWithRetry_CancelledWhileWaiting(t *testing.T) {
 	client, close := serveLRCLIB(t, func(w http.ResponseWriter, _ *http.Request) {
-		call++
-		if call == 1 {
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		json.NewEncoder(w).Encode(lrclibResponse{SyncedLyrics: "[00:00.00] OK"})
+		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	defer close()
+	client.unavailableDelay = 20 * time.Second
 
-	got, err := client.FetchWithRetry(context.Background(), AudioInfo{Title: "T", Artist: "A"})
-	if err != nil {
-		t.Fatalf("FetchWithRetry: %v", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := client.FetchWithRetry(ctx, AudioInfo{Title: "T", Artist: "A"})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the context's", err)
 	}
-	if !strings.Contains(got, "[00:00.00]") {
-		t.Errorf("expected synced lyrics after retry; got %q", got)
-	}
-	if call != 2 {
-		t.Errorf("expected 2 HTTP calls, got %d", call)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("returned after %v, want it at once", took)
 	}
 }
 
