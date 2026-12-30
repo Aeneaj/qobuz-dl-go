@@ -319,13 +319,15 @@ func (q *fakeQobuz) handleAudio(w http.ResponseWriter, r *http.Request) {
 	start, sent := time.Now(), int64(0)
 	for n := q.audioPad; n > 0; n -= int64(len(pad)) {
 		k := min(n, int64(len(pad)))
-		w.Write(pad[:k])
 		if q.audioRate > 0 {
 			// Paced against the start, not chunk by chunk, so sleep
-			// granularity does not drift the rate.
+			// granularity does not drift the rate. The wait comes before the
+			// write: after the last one the client already has the whole file,
+			// and a request still sleeping here counted as in flight.
 			sent += k
 			time.Sleep(time.Until(start.Add(time.Duration(sent * int64(time.Second) / q.audioRate))))
 		}
+		w.Write(pad[:k])
 	}
 }
 
