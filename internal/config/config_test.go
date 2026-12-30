@@ -286,6 +286,13 @@ func TestLoad_DefaultFolderFallback(t *testing.T) {
 			content: "[DEFAULT]\ndownload_dir = \ndefault_folder = /fallback\n",
 			want:    "/fallback",
 		},
+		{
+			// What v1.3.5 to v1.5.0 wrote when the user just pressed Enter.
+			// Their music is in ./qobuz-downloader, not in this folder.
+			name:    "untouched old default is ignored",
+			content: "[DEFAULT]\ndownload_dir = \ndefault_folder = Qobuz Downloads\n",
+			want:    "",
+		},
 	}
 
 	for _, tc := range tests {

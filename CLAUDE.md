@@ -207,7 +207,8 @@ Síntoma: lista 12, descarga 1, ningún error. Por eso:
 
 ### Directorio de descarga
 
-Prioridad: flag `-d` > `download_dir` en `config.ini` > `./qobuz-downloader`.
+Prioridad: flag `-d` > `download_dir` en `config.ini` > `default_folder` (clave antigua, salvo
+que valga `Qobuz Downloads`, que nadie eligió) > `./qobuz-downloader`.
 `config.ResolveDir(dir, create)` expande `~` y resuelve la ruta; `lyrics` lo llama con
 `create=false` (la biblioteca debe existir). No confundir `Config.DownloadDir` (la ruta) con
 la constante `config.DefaultFolder` (el formato de carpeta por defecto).

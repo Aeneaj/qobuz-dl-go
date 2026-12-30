@@ -526,6 +526,10 @@ download_dir = .
 in the config file makes that the default. `lyrics` without a path then scans
 the current folder too.
 
+A config file from the Python `qobuz-dl` or an old version of this one may have
+`default_folder` instead. It is used when `download_dir` is empty, unless it
+still has its old default value, `Qobuz Downloads`.
+
 ---
 
 ## All options

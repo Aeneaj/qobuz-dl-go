@@ -53,6 +53,12 @@ const (
 	DefaultTrack  = "{tracknumber}. {tracktitle}"
 )
 
+// oldDefaultFolder is what default_folder says when nobody chose it. That key
+// is the download directory of the Python qobuz-dl; v1.3.5 to v1.5.0 of this
+// program wrote it too and never read it, so obeying this value would move
+// those users out of ./qobuz-downloader and download everything again.
+const oldDefaultFolder = "Qobuz Downloads"
+
 // Config holds all runtime settings.
 type Config struct {
 	UserID         string
@@ -136,8 +142,8 @@ func Load() (*Config, error) {
 	}
 
 	downloadDir := get("download_dir", "")
-	if downloadDir == "" {
-		downloadDir = get("default_folder", "")
+	if f := get("default_folder", ""); downloadDir == "" && f != oldDefaultFolder {
+		downloadDir = f
 	}
 
 	return &Config{
