@@ -34,6 +34,7 @@ func (d *Downloader) downloadTrackByID(ctx context.Context, trackID, baseDir str
 type looseTrack struct {
 	trackID  string
 	meta     map[string]interface{}
+	album    map[string]interface{} // the album meta carries, nil if none
 	trackURL map[string]interface{}
 	dir      string
 	trackFmt string
@@ -60,10 +61,12 @@ func (d *Downloader) prepareTrack(ctx context.Context, trackID, baseDir string, 
 		return nil, err
 	}
 
+	album, _ := meta["album"].(map[string]interface{})
+
 	title := getTitle(meta)
 	performer := nestedStr(meta, "performer", "name")
 	if performer == "" {
-		performer = nestedStr(meta, "album", "artist", "name")
+		performer = nestedStr(album, "artist", "name")
 	}
 
 	bitDepth, _ := trackURL["bit_depth"].(float64)
@@ -74,10 +77,10 @@ func (d *Downloader) prepareTrack(ctx context.Context, trackID, baseDir string, 
 		fileFormat = "MP3"
 	}
 
-	albumTitle := nestedStr(meta, "album", "title")
-	albumArtist := nestedStr(meta, "album", "artist", "name")
+	albumTitle := nestedStr(album, "title")
+	albumArtist := nestedStr(album, "artist", "name")
 	year := ""
-	if rd := nestedStr(meta, "album", "release_date_original"); len(rd) >= 4 {
+	if rd := nestedStr(album, "release_date_original"); len(rd) >= 4 {
 		year = rd[:4]
 	}
 
@@ -103,7 +106,7 @@ func (d *Downloader) prepareTrack(ctx context.Context, trackID, baseDir string, 
 	// Skip only if recorded in the DB AND the file is still on disk. Done
 	// here (after trackDir + trackFmt are known) so the on-disk probe hits
 	// the exact path downloadAndTag will write.
-	if finalPath, err := finalTrackPath(trackDir, meta, meta, trackFmt, isMP3); err == nil {
+	if finalPath, err := finalTrackPath(trackDir, meta, album, trackFmt, isMP3); err == nil {
 		if d.alreadyHave(trackID, finalPath) {
 			fmt.Fprintf(d.termOut(), "\033[90mTrack %s already downloaded, skipping\033[0m\n", trackID)
 			return nil, nil
@@ -111,7 +114,7 @@ func (d *Downloader) prepareTrack(ctx context.Context, trackID, baseDir string, 
 	}
 
 	// Before the download, not alongside it: the tagger reads it to embed.
-	d.downloadCover(ctx, nestedStr(meta, "album", "image", "large"), trackDir)
+	d.downloadCover(ctx, nestedStr(album, "image", "large"), trackDir)
 
 	if d.tui != nil {
 		d.tui.Send(ui.MsgAlbum{Title: title, Artist: performer, Format: fileFormat, Tracks: 1})
@@ -119,14 +122,14 @@ func (d *Downloader) prepareTrack(ctx context.Context, trackID, baseDir string, 
 		fmt.Fprintf(d.termOut(), "\n\033[1m♫  %s\033[0m  ·  \033[33m%s — %s\033[0m\n\n", title, performer, fileFormat)
 	}
 
-	return &looseTrack{trackID, meta, trackURL, trackDir, trackFmt, title, idx}, nil
+	return &looseTrack{trackID, meta, album, trackURL, trackDir, trackFmt, title, idx}, nil
 }
 
 // fetchTrack downloads a prepared track with its bar on p, which is nil
 // under the TUI.
 func (d *Downloader) fetchTrack(ctx context.Context, t *looseTrack, p *mpb.Progress) error {
 	bar := d.newBar(p, t.idx, int(nestedFloat(t.meta, "track_number")), t.title, t.trackID)
-	if err := d.downloadAndTag(ctx, t.dir, t.idx, t.trackURL, t.meta, t.meta, true, t.trackFmt, bar); err != nil {
+	if err := d.downloadAndTag(ctx, t.dir, t.idx, t.trackURL, t.meta, t.album, true, t.trackFmt, bar); err != nil {
 		d.failTrack(bar, t.trackID, err)
 		return err
 	}

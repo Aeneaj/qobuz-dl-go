@@ -947,6 +947,42 @@ func TestIntegration_LooseTracksUseThePool(t *testing.T) {
 	}
 }
 
+// A loose track carries its album under "album", not at the root as an album's
+// tracks do: {albumartist}, and {artist} with no performer to name, used to
+// come out as n_a. The skip check builds the same name on its own, so a track
+// just downloaded must also be found again.
+func TestIntegration_LooseTrackNames(t *testing.T) {
+	cases := []struct {
+		name, performer, want string
+	}{
+		{"performer", "Björk", "Test Artist/Björk - Jóga.flac"},
+		{"no performer", "", "Test Artist/Test Artist - Jóga.flac"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			q := newFakeQobuz(t, []fakeTrack{{ID: 101, Title: "Jóga", Number: 1, Performer: c.performer}})
+			d, dir := newTestDownloader(t, q, func(o *Options) {
+				o.TrackFormat = "{albumartist}/{artist} - {tracktitle}"
+				o.NoCover = true
+				o.NoDB = false
+				o.DBPath = filepath.Join(t.TempDir(), "downloads.db")
+			})
+			captureStdout(t, func() {
+				if err := d.downloadTrackByID(context.Background(), "101", dir); err != nil {
+					t.Fatalf("downloadTrackByID: %v", err)
+				}
+				if again, err := d.prepareTrack(context.Background(), "101", dir, 1); err != nil || again != nil {
+					t.Errorf("second run did not skip a track on disk and in the DB (err %v)", err)
+				}
+			})
+			want := []string{"Test Artist - Test Album/" + c.want}
+			if got := relFiles(t, dir); !slices.Equal(got, want) {
+				t.Errorf("files = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestIntegration_CollectionsReturnFailures(t *testing.T) {
 	items := func(ids ...string) map[string]interface{} {
 		list := make([]interface{}, len(ids))
