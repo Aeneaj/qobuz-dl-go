@@ -227,6 +227,11 @@ cortó, siempre, para una pista en 24 bits cuya versión de 16 bits bajaba bien.
 agotados los reintentos, `downloadAndTag` pide la calidad inferior con `fileURLBelow` (el
 mismo fallback de `fileURL`), salvo con `--no-fallback`.
 
+**Qobuz también degrada por su cuenta**: responde 200 con una calidad menor y la restricción
+`FormatRestrictedByFormatAvailability`. Con `--no-fallback` eso es `errDowngraded`: si lo da la
+primera pista que resuelve, se salta el álbum entero antes de crear la carpeta; si lo da una
+posterior, solo esa pista (`TestIntegration_NoFallbackSkipsLowerQualityRelease`).
+
 **Los enlaces caducan** (`etsp=`, ~1 h según terceros; Akamai responde 410). Un 403/410 es
 `errLinkExpired` y `downloadAndTag` pide un enlace nuevo **en la misma calidad, una vez por
 pista**, antes de bajar de calidad: antes un 24 bits caducado se guardaba en 16. Esa "una

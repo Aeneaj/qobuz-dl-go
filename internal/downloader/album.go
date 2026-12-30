@@ -2,6 +2,7 @@ package downloader
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,8 +41,11 @@ func (d *Downloader) downloadAlbum(ctx context.Context, albumID, baseDir string)
 	}
 
 	// Resolve format info from first track
-	fileFormat, bitDepth, samplingRate, asked := d.resolveFormat(ctx, meta)
 	title := getTitle(meta)
+	fileFormat, bitDepth, samplingRate, asked, err := d.resolveFormat(ctx, meta)
+	if err != nil {
+		return fmt.Errorf("skipping %q, no-fallback is on: %w", title, err)
+	}
 	artist := nestedStr(meta, "artist", "name")
 	year := releaseYear(meta)
 
@@ -292,13 +296,16 @@ func (d *Downloader) skipTrack(j trackJob, err error) {
 //
 // Every answer it got comes back in asked, so the tracks it looked at are not
 // asked for again.
-func (d *Downloader) resolveFormat(ctx context.Context, albumMeta map[string]interface{}) (fileFormat string, bitDepth, samplingRate interface{}, asked urlAnswers) {
+//
+// The error is errDowngraded, and means the album must be skipped: Qobuz has it
+// only at a lower quality and the quality fallback is off.
+func (d *Downloader) resolveFormat(ctx context.Context, albumMeta map[string]interface{}) (fileFormat string, bitDepth, samplingRate interface{}, asked urlAnswers, err error) {
 	if d.Opts.Quality == 5 {
-		return "MP3", nil, nil, nil
+		return "MP3", nil, nil, nil, nil
 	}
 	tracks, _ := albumMeta["tracks"].(map[string]interface{})
 	if tracks == nil {
-		return "Unknown", nil, nil, nil
+		return "Unknown", nil, nil, nil, nil
 	}
 	items, _ := tracks["items"].([]interface{})
 
@@ -313,24 +320,22 @@ func (d *Downloader) resolveFormat(ctx context.Context, albumMeta map[string]int
 		// response says nothing about the format the album is served in.
 		info, err := d.fileURL(ctx, trackID)
 		asked[trackID] = urlAnswer{info, err}
+		if errors.Is(err, errDowngraded) {
+			return "", nil, nil, nil, err
+		}
 		if err != nil {
 			continue
 		}
 
-		if restrictions, ok := info["restrictions"].([]interface{}); ok {
-			for _, r := range restrictions {
-				rm, _ := r.(map[string]interface{})
-				if code, _ := rm["code"].(string); code == qlDowngrade {
-					fmt.Fprintf(d.termOut(), "\033[90mQuality downgraded for this release\033[0m\n")
-				}
-			}
+		if downgraded(info) {
+			fmt.Fprintf(d.termOut(), "\033[90mQuality downgraded for this release\033[0m\n")
 		}
 		if deliveredIsMP3(info, d.Opts.Quality) {
-			return "MP3", nil, nil, asked
+			return "MP3", nil, nil, asked, nil
 		}
-		return "FLAC", info["bit_depth"], info["sampling_rate"], asked
+		return "FLAC", info["bit_depth"], info["sampling_rate"], asked, nil
 	}
-	return "Unknown", nil, nil, asked
+	return "Unknown", nil, nil, asked, nil
 }
 
 // urlAnswer is the outcome of Downloader.fileURL for one track.

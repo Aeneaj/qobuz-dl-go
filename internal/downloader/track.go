@@ -347,10 +347,7 @@ func (d *Downloader) tagAndRename(tmpFile, dir, finalFile string, trackMeta, alb
 // URL. Those used to skip the track silently without trying the quality below,
 // so a track that failed at 7 downloaded fine at 6 (issue #12).
 func (d *Downloader) fileURL(ctx context.Context, trackID string) (map[string]interface{}, error) {
-	info, err := d.Client.GetTrackURL(ctx, trackID, d.Opts.Quality, "")
-	if err == nil {
-		err = unservable(info)
-	}
+	info, err := d.fileURLAt(ctx, trackID, d.Opts.Quality)
 	if err == nil {
 		return info, nil
 	}
@@ -381,17 +378,37 @@ func (d *Downloader) fileURLBelow(ctx context.Context, trackID string, ceiling i
 	return nil, 0, errors.New("no lower quality is available")
 }
 
+// errDowngraded is a track Qobuz only serves below the quality asked for, when
+// the user turned the quality fallback off.
+var errDowngraded = errors.New("only a lower quality is offered")
+
 // fileURLAt asks for the track at exactly quality q and returns the answer
-// only if it holds a full track to download.
+// only if it holds a full track to download. Qobuz may answer with a lower
+// quality than q; without the quality fallback that is errDowngraded.
 func (d *Downloader) fileURLAt(ctx context.Context, trackID string, q int) (map[string]interface{}, error) {
 	info, err := d.Client.GetTrackURL(ctx, trackID, q, "")
 	if err == nil {
 		err = unservable(info)
 	}
+	if err == nil && !d.Opts.QualityFallback && downgraded(info) {
+		err = errDowngraded
+	}
 	if err != nil {
 		return nil, err
 	}
 	return info, nil
+}
+
+// downgraded reports whether Qobuz says it answered a track/getFileUrl request
+// with a lower quality than the one asked for.
+func downgraded(info map[string]interface{}) bool {
+	restrictions, _ := info["restrictions"].([]interface{})
+	for _, r := range restrictions {
+		if rm, _ := r.(map[string]interface{}); nestedStr(rm, "code") == qlDowngrade {
+			return true
+		}
+	}
+	return false
 }
 
 // unservable says why a successful track/getFileUrl response still has no

@@ -3,6 +3,7 @@ package downloader
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -72,7 +73,8 @@ type fakeQobuz struct {
 	// "preview", a "zero-rate" or a "no-url" one — for format_ids above
 	// degradeAbove, and the normal response at or below it. "cut" is a
 	// normal response whose audio sends 1 byte and hangs up, as the CDN did
-	// for album 0060254736219.
+	// for album 0060254736219. "lower" is a full track at degradeAbove instead
+	// of the format_id asked for, with the restriction Qobuz flags it with.
 	degraded     map[int]string
 	degradeAbove int
 	audioPad     int64 // extra audio bytes per file, for the memory benchmarks
@@ -271,6 +273,10 @@ func (q *fakeQobuz) handleFileURL(w http.ResponseWriter, r *http.Request) {
 			delete(resp, "url")
 		case "cut":
 			resp["url"] = fmt.Sprintf("%s/audio/cut/%d.%s", q.srv.URL, n, ext)
+		case "lower":
+			resp["format_id"] = float64(q.degradeAbove)
+			resp["bit_depth"], resp["sampling_rate"] = float64(16), float64(44.1)
+			resp["restrictions"] = []interface{}{map[string]interface{}{"code": "FormatRestrictedByFormatAvailability"}}
 		}
 	}
 	writeJSON(w, resp)
@@ -521,6 +527,9 @@ func TestIntegration_FallbackOnDegradedResponse(t *testing.T) {
 		// Issue #24: a 200 with no URL returned nil after its bar was made,
 		// so the bar never finished and p.Wait() hung the whole album.
 		{"no-url", false, []string{all[0], all[2]}},
+		// One track the album has only at a lower quality is skipped; the
+		// album is, when it is the first one (the test below).
+		{"lower", false, []string{all[0], all[2]}},
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%s/fallback=%v", c.how, c.fallback), func(t *testing.T) {
@@ -549,6 +558,69 @@ func TestIntegration_FallbackOnDegradedResponse(t *testing.T) {
 			// Falling back means going down: 27 is above the cap the user set.
 			if strings.Contains(reqs, "@27") {
 				t.Errorf("asked for quality 27 with 7 requested (requests: %s)", reqs)
+			}
+		})
+	}
+}
+
+// Qobuz answers a quality the release does not have with a lower one, a 200 and
+// a restriction. --no-fallback only stopped the program's own fallback, so the
+// album it promises to skip was downloaded at the lower quality.
+func TestIntegration_NoFallbackSkipsLowerQualityRelease(t *testing.T) {
+	cases := []struct {
+		name     string
+		fallback bool
+		run      func(*Downloader, string) error
+		want     int // audio files
+	}{
+		{"album", false, func(d *Downloader, dir string) error {
+			return d.downloadAlbum(context.Background(), "alb1", dir)
+		}, 0},
+		{"album with fallback", true, func(d *Downloader, dir string) error {
+			return d.downloadAlbum(context.Background(), "alb1", dir)
+		}, 3},
+		{"loose track", false, func(d *Downloader, dir string) error {
+			return d.downloadTrackByID(context.Background(), "101", dir)
+		}, 0},
+		{"loose track with fallback", true, func(d *Downloader, dir string) error {
+			return d.downloadTrackByID(context.Background(), "101", dir)
+		}, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			q := newFakeQobuz(t, threeTracks())
+			q.degraded[101], q.degraded[102], q.degraded[103] = "lower", "lower", "lower"
+			q.degradeAbove = 6
+			d, dir := newTestDownloader(t, q, func(o *Options) {
+				o.Quality = 27
+				o.QualityFallback = c.fallback
+			})
+
+			var err error
+			captureStdout(t, func() { err = c.run(d, dir) })
+
+			if got := q.fileHits.Load(); got != int64(c.want) {
+				t.Errorf("%d tracks downloaded, want %d", got, c.want)
+			}
+			if c.fallback {
+				if err != nil {
+					t.Errorf("err = %v, want nil", err)
+				}
+				// The lower quality came with the answer: nothing to ask again.
+				if got := q.count("track/getFileUrl"); got != c.want {
+					t.Errorf("%d links asked for, want %d", got, c.want)
+				}
+				return
+			}
+			// Returned, not printed: under the TUI nobody would see it.
+			if !errors.Is(err, errDowngraded) {
+				t.Errorf("err = %v, want errDowngraded", err)
+			}
+			if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+				t.Errorf("a skipped release left %v behind", entries)
+			}
+			if got := q.count("track/getFileUrl"); got != 1 {
+				t.Errorf("%d links asked for, want 1: the first answer settles it", got)
 			}
 		})
 	}
