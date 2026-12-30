@@ -485,6 +485,13 @@ func TestGetTitle(t *testing.T) {
 		{map[string]interface{}{"title": "Song"}, "Song"},
 		{map[string]interface{}{"title": "Song", "version": "Live"}, "Song (Live)"},
 		{map[string]interface{}{"title": "Song (Live)", "version": "Live"}, "Song (Live)"},
+		// Album l4wtu1j4ed0wc: every title ends in a space, which went into
+		// the file name and the TITLE tag.
+		{map[string]interface{}{"title": "La confusión ", "version": "California Live!!!"}, "La confusión (California Live!!!)"},
+		{map[string]interface{}{"title": "Song "}, "Song"},
+		{map[string]interface{}{"title": "Song", "version": " Live "}, "Song (Live)"},
+		{map[string]interface{}{"title": "Song (Live)", "version": "Live "}, "Song (Live)"},
+		{map[string]interface{}{"title": "Song", "version": " "}, "Song"},
 	}
 	for _, tt := range tests {
 		if got := getTitle(tt.item); got != tt.want {

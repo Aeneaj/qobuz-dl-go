@@ -56,9 +56,12 @@ func makeM3U(w io.Writer, dir string) {
 	fmt.Fprintf(w, "\033[32mM3U playlist saved: %s\033[0m\n", plName)
 }
 
+// getTitle returns an album's or track's title with its version, if the title
+// does not already say it. Both are trimmed: Qobuz sends some titles with a
+// trailing space, which put a double space before the version.
 func getTitle(item map[string]interface{}) string {
-	title, _ := item["title"].(string)
-	version, _ := item["version"].(string)
+	title := strings.TrimSpace(nestedStr(item, "title"))
+	version := strings.TrimSpace(nestedStr(item, "version"))
 	if version != "" && !strings.Contains(strings.ToLower(title), strings.ToLower(version)) {
 		title = fmt.Sprintf("%s (%s)", title, version)
 	}
